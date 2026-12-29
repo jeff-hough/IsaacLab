@@ -290,6 +290,16 @@ class ExportPatcher:
             self._annotated_tensor_cache,
         )
 
+        from functools import partial
+
+        from .proxy import simulation_call
+
+        for owner, method in (
+            (unwrapped.scene, "write_data_to_sim"),
+            (unwrapped.sim, "step"),
+            (unwrapped.scene, "update"),
+        ):
+            setattr(owner, method, partial(simulation_call, getattr(owner, method)))
         self._disable_training_managers(unwrapped)
         self._patch_observation_manager(unwrapped.observation_manager, proxy_env)
         self._patch_history_buffers(unwrapped.observation_manager)

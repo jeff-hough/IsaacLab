@@ -18,6 +18,17 @@ from .leapp_semantics import resolve_semantics_axes
 from .utils import TracedProxyArray, build_write_connection
 
 
+def simulation_call(method, *args, **kwargs):
+    """Execute simulator side effects outside the exported Warp graph."""
+    from leapp.leapp_graph.datatypes.patching import get_warp_backend
+
+    backend = get_warp_backend()
+    if backend is None:
+        return method(*args, **kwargs)
+    with backend.pause_context():
+        return method(*args, **kwargs)
+
+
 def _resolve_annotated_property(
     property_resolution_cache: dict[tuple[type, str], tuple[Callable, Any] | None],
     real_data: Any,
@@ -520,7 +531,7 @@ class _ArticulationWriteProxy:
         captured_write_term_names = object.__getattribute__(self, "_captured_write_term_names")
 
         def interceptor(*args, **kwargs):
-            result = original_method(*args, **kwargs)
+            result = simulation_call(original_method, *args, **kwargs)
             bound_args = signature.bind_partial(real_asset, *args, **kwargs)
             target = bound_args.arguments.get("target")
 

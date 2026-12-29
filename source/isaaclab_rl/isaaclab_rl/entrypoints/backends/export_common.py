@@ -12,6 +12,7 @@ import contextlib
 import os
 import sys
 from collections.abc import Callable, Iterator, Sequence
+from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -192,20 +193,23 @@ def leapp_capture(args_cli: argparse.Namespace, *, save_path: str, env_cfg: Any)
 
     graph_name = args_cli.export_task_name or args_cli.task.split(":")[-1]
     num_steps = max(args_cli.validation_steps, 2)
-    leapp.start(graph_name, save_path=save_path, max_cached_io=num_steps, patching=export_function_patches())
-    try:
-        yield num_steps
-    except BaseException:
-        with contextlib.suppress(Exception):
-            leapp.stop()
-        raise
-    leapp.stop()
-    leapp.compile_graph(
-        visualize=not args_cli.disable_graph_visualization,
-        validate=args_cli.validation_steps > 0,
-        strict=True,
-        graph_configs=create_graph_configs(env_cfg),
-    )
+    with contextlib.ExitStack() as captures:
+        for provider in entry_points(group="isaaclab.leapp.capture"):
+            captures.enter_context(provider.load()())
+        leapp.start(graph_name, save_path=save_path, max_cached_io=num_steps, patching=export_function_patches())
+        try:
+            yield num_steps
+        except BaseException:
+            with contextlib.suppress(Exception):
+                leapp.stop()
+            raise
+        leapp.stop()
+        leapp.compile_graph(
+            visualize=not args_cli.disable_graph_visualization,
+            validate=args_cli.validation_steps > 0,
+            strict=True,
+            graph_configs=create_graph_configs(env_cfg),
+        )
 
 
 def create_graph_configs(env_cfg: ManagerBasedEnvCfg | DirectRLEnvCfg) -> GraphConfigs:
